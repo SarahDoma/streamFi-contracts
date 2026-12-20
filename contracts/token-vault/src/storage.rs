@@ -64,6 +64,8 @@ pub enum DataKey {
     FeeBalance(Address),
     /// Allowlist of verified stream contracts authorized to trigger vault withdrawals (#1072).
     AuthorizedStream(Address),
+    /// Running total of `token` reserved across every stream's `StreamReserve` entry (#1153).
+    TokenReservedTotal(Address),
 }
 
 /// Compact composite keys for per-stream vault reservation entries (#1074).
@@ -506,6 +508,7 @@ pub fn increment_stream_reserve(
         .checked_add(delta)
         .ok_or(Error::ArithmeticOverflow)?;
     set_stream_reserve(env, stream, token, next);
+    increment_token_reserved_total(env, token, delta)?;
     Ok(next)
 }
 
@@ -527,7 +530,49 @@ pub fn decrement_stream_reserve(
         .checked_sub(delta)
         .ok_or(Error::ArithmeticOverflow)?;
     set_stream_reserve(env, stream, token, next);
+    decrement_token_reserved_total(env, token, delta)?;
     Ok(next)
+}
+
+/// Returns the total of `token` reserved across every stream right now (#1153).
+pub fn get_token_reserved_total(env: &Env, token: &Address) -> i128 {
+    env.storage()
+        .persistent()
+        .get(&DataKey::TokenReservedTotal(token.clone()))
+        .unwrap_or(0)
+}
+
+/// Checked increment of the running per-token reserved total (#1153).
+fn increment_token_reserved_total(env: &Env, token: &Address, delta: i128) -> Result<i128, Error> {
+    let key = DataKey::TokenReservedTotal(token.clone());
+    let current = get_token_reserved_total(env, token);
+    let next = current
+        .checked_add(delta)
+        .ok_or(Error::ArithmeticOverflow)?;
+    env.storage().persistent().set(&key, &next);
+    drip_common::ttl::bump_persistent(env, &key);
+    Ok(next)
+}
+
+/// Checked decrement of the running per-token reserved total (#1153).
+fn decrement_token_reserved_total(env: &Env, token: &Address, delta: i128) -> Result<i128, Error> {
+    let key = DataKey::TokenReservedTotal(token.clone());
+    let current = get_token_reserved_total(env, token);
+    let next = current
+        .checked_sub(delta)
+        .ok_or(Error::ArithmeticOverflow)?;
+    env.storage().persistent().set(&key, &next);
+    drip_common::ttl::bump_persistent(env, &key);
+    Ok(next)
+}
+
+/// Returns `(reserved, available)` for `token`: how much is reserved across every
+/// stream right now, and how much of the vault's actual on-chain balance of
+/// `token` is not reserved and therefore free (e.g. for fees or new reservations) (#1153).
+pub fn reserved_and_available_balance(env: &Env, token: &Address, actual_balance: i128) -> (i128, i128) {
+    let reserved = get_token_reserved_total(env, token);
+    let available = actual_balance.saturating_sub(reserved);
+    (reserved, available)
 }
 
 /// Returns `true` if `stream` is registered in the authorized-stream allowlist (#1072).
