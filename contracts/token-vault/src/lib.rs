@@ -1,5 +1,6 @@
 #![no_std]
 
+mod allowlist;
 mod errors;
 mod events;
 mod storage;
@@ -1008,9 +1009,7 @@ impl TokenVault {
                 return Err(Error::DepositExceedsMax);
             }
 
-            if !is_token_approved(&env, &token) {
-                return Err(Error::TokenNotApprovedForVault);
-            }
+            allowlist::assert_token_allowed(&env, &token)?;
             let min_deposit = get_token_min_deposit(&env, &token);
             if min_deposit > 0 && amount < min_deposit {
                 return Err(Error::DepositBelowMin);
@@ -1357,9 +1356,7 @@ impl TokenVault {
                 return Err(Error::DepositExceedsMax);
             }
             let token = get_token(&env).ok_or(Error::NotInitialized)?;
-            if !is_token_approved(&env, &token) {
-                return Err(Error::TokenNotApprovedForVault);
-            }
+            allowlist::assert_token_allowed(&env, &token)?;
             let min_deposit = get_token_min_deposit(&env, &token);
             if min_deposit > 0 && amount < min_deposit {
                 return Err(Error::DepositBelowMin);

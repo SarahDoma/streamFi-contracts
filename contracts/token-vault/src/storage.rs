@@ -64,6 +64,13 @@ pub enum DataKey {
     FeeBalance(Address),
     /// Allowlist of verified stream contracts authorized to trigger vault withdrawals (#1072).
     AuthorizedStream(Address),
+    /// Whether `ApprovedToken` is actually enforced on deposits (#1168).
+    ///
+    /// Absent (the default) means enforced — existing deployments keep
+    /// today's strict behavior with no migration needed. The owner may
+    /// explicitly disable it to run a permissionless vault that accepts any
+    /// SEP-41 token without pre-approval.
+    AllowlistEnabled,
 }
 
 /// Compact composite keys for per-stream vault reservation entries (#1074).
@@ -346,6 +353,22 @@ pub fn set_token_approved(env: &Env, token: &Address, allowed: bool) {
     env.storage()
         .instance()
         .set(&DataKey::ApprovedToken(token.clone()), &allowed);
+}
+
+/// Whether the token allowlist is enforced on deposits (#1168). Defaults to
+/// `true` (enforced) when never explicitly set, so existing deployments are
+/// unaffected until the owner opts in to disabling it.
+pub fn is_allowlist_enabled(env: &Env) -> bool {
+    env.storage()
+        .instance()
+        .get(&DataKey::AllowlistEnabled)
+        .unwrap_or(true)
+}
+
+pub fn set_allowlist_enabled(env: &Env, enabled: bool) {
+    env.storage()
+        .instance()
+        .set(&DataKey::AllowlistEnabled, &enabled);
 }
 
 /// Store the last verified balance during this ledger. A subsequent call
